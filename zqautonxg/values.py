@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import ast
 import json
+import math
 import operator
 import re
+from collections.abc import Callable
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 PLACEHOLDER = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
@@ -69,9 +72,21 @@ def _show_item(item: Any) -> str:
     return show(item)
 
 
-def fill(text: str, context: dict[str, Any]) -> str:
+def _exact(value: Any) -> str:
+    """Write a number with every digit it has, for use in a sum."""
+    if isinstance(value, float) and math.isfinite(value):
+        return format(Decimal(repr(value)), "f")
+    return show(value)
+
+
+def fill(text: str, context: dict[str, Any], write: Callable[[Any], str] = show) -> str:
     """Replace every {{placeholder}} in a text."""
-    return PLACEHOLDER.sub(lambda match: show(lookup(match.group(1), context)), text)
+    return PLACEHOLDER.sub(lambda match: write(lookup(match.group(1), context)), text)
+
+
+def fill_sum(text: Any, context: dict[str, Any]) -> str:
+    """Fill a sum without rounding the numbers that go into it."""
+    return fill(str(text or ""), context, _exact)
 
 
 def fill_value(value: Any, context: dict[str, Any]) -> Any:

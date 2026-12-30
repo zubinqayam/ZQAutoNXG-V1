@@ -227,3 +227,18 @@ def test_an_edit_that_breaks_it_turns_it_off(service):
     flow = make(service, [("n", "notify", {"title": "x"})], every_day())
     service.turn_on(flow["id"])
     assert service.save(flow["id"], {"steps": []})["status"] == "off"
+
+
+def test_a_replaced_step_does_not_use_what_the_old_one_remembered(service, website):
+    page = website.page("/a", "<p>One</p>")
+    flow = make(service, [("step1", "site_check", {"url": page})])
+    assert run(service, flow)["status"] == "success"
+    watch = {"id": "step1", "type": "page_watch", "name": "", "config": {"url": page}, "retries": 0, "on_error": "stop"}
+    service.save(flow["id"], {"steps": [watch]})
+    first = run(service, service.storage.get_workflow(flow["id"]))
+    assert first["status"] == "success" and "First look" in first["steps"][0]["output"]["summary"]
+    # Another page is a new start too, and not a change.
+    watch["config"] = {"url": website.page("/b", "<p>Two</p>")}
+    service.save(flow["id"], {"steps": [watch]})
+    other = run(service, service.storage.get_workflow(flow["id"]))
+    assert other["steps"][0]["output"]["changed"] is False
