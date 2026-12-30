@@ -246,6 +246,7 @@ def test_sums_never_run_code():
 @pytest.mark.parametrize("url", [
     "http://127.0.0.1/", "http://localhost/", "http://10.0.0.1/", "http://169.254.169.254/latest",
     "http://[::1]/", "http://[::ffff:127.0.0.1]/", "http://0.0.0.0/", "http://2130706433/",
+    "http://0x7f.1/", "http://127.1/", "http://0177.0.0.1/",
     "file:///etc/passwd", "ftp://example.com/", "http://user:pass@example.com/",
 ])  # fmt: skip
 def test_private_addresses_are_blocked(url):

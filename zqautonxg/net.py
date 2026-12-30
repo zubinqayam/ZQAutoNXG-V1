@@ -87,8 +87,7 @@ def _is_public(address: str) -> bool:
     return ip.is_global and not ip.is_multicast
 
 
-def _resolve(host: str, port: int, deadline: float) -> list[str]:
-    del deadline
+def _resolve(host: str, port: int) -> list[str]:
     try:
         found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except (socket.gaierror, UnicodeError) as exc:
@@ -127,6 +126,15 @@ def check_url(url: str) -> str:
         raise WebError("That does not look like a website address.")
     if parts.username or parts.password:
         raise BlockedAddressError("Leave user names and passwords out of the address.")
+    if re.search(r"(^|\.)(\d+|0x[0-9a-f]*)\.?$", parts.hostname):
+        # Numbers are only taken as an ordinary address such as 93.184.216.34. Some
+        # systems read others, such as 2130706433, as an address in disguise.
+        try:
+            ipaddress.IPv4Address(parts.hostname)
+        except ValueError as exc:
+            raise BlockedAddressError(
+                "That is not an ordinary website address."
+            ) from exc
     try:
         _ = parts.port
     except ValueError as exc:
@@ -155,7 +163,7 @@ def _open(
     port = parts.port or (443 if tls else 80)
     proxy = _proxy_for(parts.scheme, host)
     try:
-        addresses = _resolve(host, port, timeout)
+        addresses = _resolve(host, port)
     except WebError:
         # Behind a company proxy, names are often looked up by the proxy only.
         if proxy is None:
