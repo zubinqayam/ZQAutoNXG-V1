@@ -182,9 +182,29 @@ SIGNS: list[tuple[str, str]] = [
 ]  # fmt: skip
 
 
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
-LINK = re.compile(r"https?://\S+|([a-z0-9-]+\.)+[a-z]{2,}(/\S*)?", re.I)
 TOPIC_END = re.compile(r" (?:every|each|from|at|in the)\b|[.,]", re.I)
+
+
+def _is_site_name(text: str) -> bool:
+    parts = text.split(".")
+    ending = parts[-1]
+    return (
+        len(parts) > 1
+        and all(part.replace("-", "").isalnum() for part in parts)
+        and len(ending) > 1
+        and ending.isalpha()
+    )
+
+
+def _is_email(word: str) -> bool:
+    name, _, site = word.partition("@")
+    return bool(name) and _is_site_name(site)
+
+
+def _is_link(word: str) -> bool:
+    if word.lower().startswith(("http://", "https://")):
+        return True
+    return _is_site_name(word.split("/")[0])
 
 
 def _time(text: str) -> str | None:
@@ -247,8 +267,8 @@ def suggest(text: str) -> dict[str, Any] | None:
         }
         understood.append("when")
     words = [word.strip(".,;:!?()<>\"'") for word in original.split()]
-    email = next((word for word in words if EMAIL.fullmatch(word)), None)
-    link = next((word for word in words if LINK.fullmatch(word)), None)
+    email = next((word for word in words if _is_email(word)), None)
+    link = next((word for word in words if _is_link(word)), None)
     if link:
         address = link if "://" in link else f"https://{link}"
         for step in recipe["steps"]:
