@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import calendar
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -19,55 +20,55 @@ WEEKDAY_NAMES = (
     "Saturday",
     "Sunday",
 )
+LIMITS = {"minutes": 1440, "hours": 168}
 
 
-def _clock(value: str) -> tuple[int, int]:
-    try:
-        hour, minute = (int(part) for part in str(value).split(":")[:2])
-    except ValueError as exc:
-        raise ValueError("Choose a time such as 08:00.") from exc
-    if not (0 <= hour <= 23 and 0 <= minute <= 59):
-        raise ValueError("Choose a time between 00:00 and 23:59.")
-    return hour, minute
+def _clock(value: Any) -> tuple[int, int] | None:
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", str(value))
+    if not match:
+        return None
+    hour, minute = int(match.group(1)), int(match.group(2))
+    return (hour, minute) if hour <= 23 and minute <= 59 else None
 
 
-def _whole(value: Any, low: int, high: int, message: str) -> int:
-    try:
-        number = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(message) from exc
-    if not low <= number <= high:
-        raise ValueError(message)
-    return number
+def _whole(value: Any, low: int, high: int) -> int | None:
+    match = re.fullmatch(r"(\d{1,5})(?:\.0+)?", str(value).strip())
+    number = int(match.group(1)) if match else -1
+    return number if low <= number <= high else None
+
+
+def problem(config: dict[str, Any]) -> str | None:
+    """Say what is wrong with a schedule, or None when it can be used."""
+    every = config.get("every", "day")
+    if every in LIMITS:
+        if _whole(config.get("interval", 15), 1, LIMITS[every]) is None:
+            return f"Choose a whole number from 1 to {LIMITS[every]}."
+        return None
+    if every not in {"day", "week", "month"}:
+        return "Choose how often this should run."
+    if _clock(config.get("time", "08:00")) is None:
+        return "Choose a time such as 08:00."
+    if every == "week" and not set(config.get("days") or []) & set(WEEKDAYS):
+        return "Choose at least one day of the week."
+    if every == "month" and _whole(config.get("day_of_month", 1), 1, 31) is None:
+        return "Choose a day from 1 to 31."
+    return None
 
 
 def next_run(config: dict[str, Any], after: datetime | None = None) -> datetime:
     """Return the first moment after `after` that fits the schedule."""
+    wrong = problem(config)
+    if wrong:
+        raise ValueError(wrong)
     after = (after or datetime.now()).replace(tzinfo=None)
     every = config.get("every", "day")
-    if every in {"minutes", "hours"}:
-        limit = 1440 if every == "minutes" else 168
-        size = _whole(
-            config.get("interval", 15),
-            1,
-            limit,
-            f"Choose a whole number from 1 to {limit}.",
-        )
+    if every in LIMITS:
+        size = _whole(config.get("interval", 15), 1, LIMITS[every]) or 1
         return after + timedelta(**{every: size})
 
-    hour, minute = _clock(config.get("time", "08:00"))
-    if every == "day":
-        allowed = set(range(7))
-    elif every == "week":
-        allowed = {
-            WEEKDAYS.index(day) for day in config.get("days") or [] if day in WEEKDAYS
-        }
-        if not allowed:
-            raise ValueError("Choose at least one day of the week.")
-    elif every == "month":
-        wanted = _whole(
-            config.get("day_of_month", 1), 1, 31, "Choose a day from 1 to 31."
-        )
+    hour, minute = _clock(config.get("time", "08:00")) or (8, 0)
+    if every == "month":
+        wanted = _whole(config.get("day_of_month", 1), 1, 31) or 1
         year, month = after.year, after.month
         while True:
             day = min(wanted, calendar.monthrange(year, month)[1])
@@ -75,15 +76,15 @@ def next_run(config: dict[str, Any], after: datetime | None = None) -> datetime:
             if moment > after:
                 return moment
             year, month = (year + 1, 1) if month == 12 else (year, month + 1)
-    else:
-        raise ValueError("Choose how often this should run.")
 
+    days = config.get("days") or []
+    allowed = {
+        index for index, day in enumerate(WEEKDAYS) if every == "day" or day in days
+    }
     moment = after.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    for _ in range(9):
-        if moment > after and moment.weekday() in allowed:
-            return moment
+    while moment <= after or moment.weekday() not in allowed:
         moment += timedelta(days=1)
-    raise ValueError("That schedule never comes round.")
+    return moment
 
 
 def describe(config: dict[str, Any]) -> str:

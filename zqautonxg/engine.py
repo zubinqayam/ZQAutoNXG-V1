@@ -85,10 +85,9 @@ def find_problems(workflow: dict[str, Any]) -> list[dict[str, str]]:
     else:
         _check_fields(block, trigger.get("config", {}), "trigger", problems)
         if block.type == "schedule" and not problems:
-            try:
-                schedule.next_run(trigger.get("config", {}))
-            except ValueError as exc:
-                problems.append({"step": "trigger", "field": "every", "message": str(exc)})
+            wrong = schedule.problem(trigger.get("config", {}))
+            if wrong:
+                problems.append({"step": "trigger", "field": "every", "message": wrong})
     steps = workflow["steps"]
     if not steps:
         problems.append(

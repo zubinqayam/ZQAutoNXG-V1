@@ -1,5 +1,6 @@
 """The web interface, who may use it, and the ready-made automations."""
 
+import json
 import re
 import time
 from pathlib import Path
@@ -210,6 +211,8 @@ def test_recipes_fit_the_catalogue():
      lambda r: r["steps"][0]["config"]["title"] == "Pay the rent" and r["trigger"]["config"]["day_of_month"] == 25 and r["trigger"]["config"]["time"] == "09:00"),
     ("news about solar power every morning", "news-digest",
      lambda r: r["steps"][0]["config"]["words"] == "solar power" and r["trigger"]["config"]["time"] == "08:00"),
+    ("Is www.example.com working? Check every 5 min", "website-down",
+     lambda r: r["steps"][0]["config"]["url"] == "https://www.example.com" and r["trigger"]["config"]["interval"] == 5),
     ("add up my expenses spreadsheet", "add-up-files", lambda r: True),
     ("email me@example.com when the price on https://shop.example/lamp changes", "page-change",
      lambda r: r["steps"][-1]["type"] == "send_email" and r["steps"][0]["config"]["url"] == "https://shop.example/lamp"),
@@ -221,3 +224,18 @@ def test_plain_words(words, recipe, check):
 
 def test_words_that_match_nothing():
     assert suggest("make me a sandwich") is None
+
+
+def test_the_example_in_the_documentation_works(client):
+    page = (Path(__file__).parent.parent / "docs/API_REFERENCE.md").read_text("utf-8")
+    example = json.loads(page.split("```json")[1].split("```")[0])
+    made = client.post("/api/v1/workflows", json=example)
+    assert made.status_code == 201 and made.json()["problems"] == [], made.text
+    assert made.json()["when"] == "Every day at 08:00"
+
+
+def test_long_nonsense_is_matched_quickly():
+    started = time.perf_counter()
+    for text in ("remind me every " + " " * 480, "remind " + "+" * 490, "expire " + "9" * 490, "news about " + "a " * 240):
+        suggest(text)
+    assert time.perf_counter() - started < 1

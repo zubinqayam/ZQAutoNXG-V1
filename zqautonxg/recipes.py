@@ -172,7 +172,7 @@ DAYS = {
 
 SIGNS: list[tuple[str, str]] = [
     ("expiry-dates", r"expir|renew|\bdue\b|licen[cs]e|visa\b|valid until|runs? out"),
-    ("website-down", r"\b(web)?site\b.*\b(down|up|work|slow|offline|stops?)|\b(down|offline)\b.*\b(web)?site\b|uptime"),
+    ("website-down", r"\b(web)?site\b.*\b(down|up|work|slow|offline|stops?)|\b(down|offline)\b.*\b(web)?site\b|uptime|(?:www\.|https?://).*\b(?:down|working|offline)\b"),
     ("collect-enquiries", r"enquir|inquir|\bform\b|\bleads?\b|webhook|incoming"),
     ("news-digest", r"\bnews\b|\brss\b|\bfeed\b|headlines|articles?\b|blog"),
     ("weekly-report", r"\b(make|write|create|export)\b.*\b(file|csv|report)\b.*\blist\b|\blist\b.*\b(file|csv|report)\b"),
@@ -182,8 +182,13 @@ SIGNS: list[tuple[str, str]] = [
 ]  # fmt: skip
 
 
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+LINK = re.compile(r"https?://\S+|([a-z0-9-]+\.)+[a-z]{2,}(/\S*)?", re.I)
+TOPIC_END = re.compile(r" (?:every|each|from|at|in the)\b|[.,]", re.I)
+
+
 def _time(text: str) -> str | None:
-    match = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", text)
+    match = re.search(r"\b(\d{1,2})(?::(\d{2}))? ?(am|pm)\b", text)
     if match:
         hour, minute = int(match.group(1)), int(match.group(2) or 0)
         if 1 <= hour <= 12 and minute < 60:
@@ -199,7 +204,7 @@ def _time(text: str) -> str | None:
 
 
 def _schedule(text: str) -> dict[str, Any] | None:
-    match = re.search(r"every\s+(\d+)?\s*(minute|min|hour)s?\b", text)
+    match = re.search(r"\bevery (?:(\d{1,4}) ?)?(minute|min|hour)s?\b", text)
     if match:
         unit = "hours" if match.group(2) == "hour" else "minutes"
         return {"every": unit, "interval": int(match.group(1) or 1)}
@@ -225,7 +230,8 @@ def suggest(text: str) -> dict[str, Any] | None:
 
     This is keyword matching on this computer. It does not use an AI service.
     """
-    original, lowered = text.strip(), text.strip().lower()
+    original = " ".join(text.split())
+    lowered = original.lower()
     chosen = next((name for name, sign in SIGNS if re.search(sign, lowered)), None)
     if chosen is None:
         return None
@@ -240,39 +246,37 @@ def suggest(text: str) -> dict[str, Any] | None:
             **timing,
         }
         understood.append("when")
-    email = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+\w", original)
-    without_email = original.replace(email.group(0), " ") if email else original
-    link = re.search(
-        r"(https?://[^\s,]+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/[^\s,]*)?)", without_email, re.I
-    )
+    words = [word.strip(".,;:!?()<>\"'") for word in original.split()]
+    email = next((word for word in words if EMAIL.fullmatch(word)), None)
+    link = next((word for word in words if LINK.fullmatch(word)), None)
     if link:
-        address = link.group(0).rstrip(".)")
-        address = address if "://" in address else f"https://{address}"
+        address = link if "://" in link else f"https://{link}"
         for step in recipe["steps"]:
             if "url" in step["config"]:
                 step["config"]["url"] = address
                 understood.append("website")
     if chosen == "expiry-dates":
-        ahead = re.search(r"(\d+)\s*(day|week|month)", lowered)
+        ahead = re.search(r"\b(\d{1,4}) ?(day|week|month)", lowered)
         if ahead:
             size = int(ahead.group(1)) * {"day": 1, "week": 7, "month": 30}[ahead.group(2)]
             recipe["steps"][0]["config"]["value"] = str(size)
             understood.append("how far ahead")
     if chosen == "news-digest":
-        about = re.search(r"\babout\s+(.+?)(?:\s+(?:every|each|from|at|in the)\b|[.,]|$)", original, re.I)
-        if about:
-            recipe["steps"][0]["config"]["words"] = about.group(1).strip()
+        about = re.search(r"\babout (.+)", original, re.I)
+        topic = TOPIC_END.split(about.group(1))[0].strip() if about else ""
+        if topic:
+            recipe["steps"][0]["config"]["words"] = topic
             understood.append("topic")
     if chosen == "reminder":
         what = re.sub(
-            r"(?i)^\s*(please\s+)?remind me\s*(to|about|that|of)?\s*|"
-            r"\b(every|each)\s+(\d+\s*)?(day|week|month|morning|evening|night|weekday|minute|hour|"
+            r"(?i)^(please )?remind me( (to|about|that|of)\b)?|"
+            r"\b(every|each) (\d{1,4} ?)?(day|week|month|morning|evening|night|weekday|minute|hour|"
             + "|".join(DAYS)
-            + r")s?\b|\bat\s+\d{1,2}(:\d{2})?\s*(am|pm)?\b|\bon the \d{1,2}(st|nd|rd|th)\b",
+            + r")s?\b|\bat \d{1,2}(:\d{2})? ?(am|pm)?\b|\bon the \d{1,2}(st|nd|rd|th)\b",
             " ",
             original,
         )
-        what = re.sub(r"\s+", " ", what).strip(" .,")
+        what = " ".join(what.split()).strip(" .,")
         if what:
             recipe["steps"][0]["config"]["title"] = what[:1].upper() + what[1:]
             understood.append("what")
@@ -281,7 +285,7 @@ def suggest(text: str) -> dict[str, Any] | None:
             "id": "tell",
             "type": "send_email",
             "config": {
-                "to": email.group(0),
+                "to": email,
                 "subject": recipe["steps"][-1]["config"].get("title", ""),
                 "message": recipe["steps"][-1]["config"].get("message") or recipe["steps"][-1]["config"].get("title", ""),
             },

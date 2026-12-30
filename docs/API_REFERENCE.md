@@ -22,7 +22,7 @@ websites from pressing buttons in the app.
 ```json
 {
   "name": "Morning check",
-  "trigger": {"type": "schedule", "config": {"every": "day", "at": "08:00"}},
+  "trigger": {"type": "schedule", "config": {"every": "day", "time": "08:00"}},
   "steps": [
     {"id": "check", "type": "site_check", "config": {"url": "https://example.com"}},
     {"id": "tell", "type": "notify", "config": {"title": "Is the site working? {{check.working}}"}}

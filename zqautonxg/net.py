@@ -96,7 +96,9 @@ def _resolve(host: str, port: int) -> list[str]:
 
 
 def _tls_context() -> ssl.SSLContext:
-    return ssl.create_default_context()
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
 
 
 class _PinnedHTTP(http.client.HTTPConnection):
