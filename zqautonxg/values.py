@@ -86,7 +86,7 @@ def fill(text: str, context: dict[str, Any], write: Callable[[Any], str] = show)
 
 def fill_sum(text: Any, context: dict[str, Any]) -> str:
     """Fill a sum without rounding the numbers that go into it."""
-    return fill(str(text or ""), context, _exact)
+    return fill("" if text is None else str(text), context, _exact)
 
 
 def fill_value(value: Any, context: dict[str, Any]) -> Any:

@@ -242,3 +242,13 @@ def test_a_replaced_step_does_not_use_what_the_old_one_remembered(service, websi
     service.save(flow["id"], {"steps": [watch]})
     other = run(service, service.storage.get_workflow(flow["id"]))
     assert other["steps"][0]["output"]["changed"] is False
+
+
+@pytest.mark.parametrize("kind,old", [
+    ("page_watch", {"lines": ["One"]}), ("site_check", {"working": True}), ("news_feed", ["item-1"]),
+])  # fmt: skip
+def test_what_version_7_0_0_remembered_does_no_harm(service, website, kind, old):
+    page = website.page("/f", "<rss><channel><item><title>A</title><guid>item-1</guid></item></channel></rss>")
+    flow = make(service, [("s", kind, {"url": page})])
+    service.storage.remember(flow["id"], "s", old)
+    assert [run(service, flow)["status"] for _ in range(2)] == ["success", "success"]

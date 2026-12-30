@@ -336,6 +336,11 @@ def test_small_numbers_are_not_rounded_between_sums(service):
     assert run(service, flow)["steps"][1]["output"]["result"] == 1
 
 
+def test_a_sum_may_be_a_bare_number(service):
+    flow = make(service, [("a", "calculate", {"sum": 0})])
+    assert only_step(run(service, flow))["output"]["result"] == 0
+
+
 def test_a_long_list_is_read_whole(service):
     service.storage.add_records("Long", [{"number": str(index)} for index in range(5001)], None)
     assert len(service.storage.list_records("Long")) == 5001

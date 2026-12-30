@@ -70,7 +70,10 @@ class StepContext:
 
     def recall(self) -> Any:
         saved = self.storage.recall(self.workflow_id, self.step_id)
-        return saved["value"] if saved and saved["about"] == self.about else None
+        # Version 7.0.0 saved the bare value. That counts as nothing remembered yet.
+        if not isinstance(saved, dict) or saved.get("about") != self.about:
+            return None
+        return saved.get("value")
 
     def remember(self, value: Any) -> None:
         if not self.practice:
