@@ -218,7 +218,8 @@ def _unpack(body: bytes, encoding: str, limit: int) -> bytes:
     return body
 
 
-def _hang_up(sock: socket.socket) -> None:
+def _hang_up(sock: socket.socket, late: threading.Event) -> None:
+    late.set()
     try:
         # Straight to the connection itself, also under https.
         socket.socket.shutdown(sock, socket.SHUT_RDWR)
@@ -226,14 +227,16 @@ def _hang_up(sock: socket.socket) -> None:
         pass
 
 
-def _read(response: http.client.HTTPResponse, limit: int, deadline: float) -> bytes:
+def _read(
+    response: http.client.HTTPResponse, limit: int, late: threading.Event
+) -> bytes:
     """Read the whole answer, as it comes in, until the time or the size runs out."""
     expected = response.length
     chunks, size = [], 0
     while expected is None or size < expected:
         wanted = 65536 if expected is None else min(65536, expected - size)
         chunk = response.read1(wanted)
-        if time.monotonic() > deadline:
+        if late.is_set():
             raise TimeoutError
         if not chunk:
             if expected is not None:
@@ -268,6 +271,7 @@ def fetch(
             raise WebError(f"No answer within {timeout:g} seconds.")
         connection: http.client.HTTPConnection | None = None
         clock: threading.Timer | None = None
+        late = threading.Event()
         try:
             connection, target = _open(url, remaining, allow_private)
             # The socket's own limit starts again with every byte, so a very slow
@@ -275,7 +279,7 @@ def fetch(
             if connection.sock is None:
                 connection.connect()
             clock = threading.Timer(
-                max(0, deadline - time.monotonic()), _hang_up, [connection.sock]
+                max(0, deadline - time.monotonic()), _hang_up, [connection.sock, late]
             )
             clock.daemon = True
             clock.start()
@@ -301,7 +305,7 @@ def fetch(
                 url = following
                 continue
             content = _unpack(
-                _read(response, max_bytes, deadline),
+                _read(response, max_bytes, late),
                 received.get("content-encoding", ""),
                 max_bytes,
             )
@@ -321,7 +325,7 @@ def fetch(
         except ConnectionRefusedError as exc:
             raise WebError("The website refused the connection.") from exc
         except (OSError, http.client.HTTPException) as exc:
-            if time.monotonic() >= deadline:
+            if late.is_set():
                 raise WebError(f"No answer within {timeout:g} seconds.") from exc
             raise WebError("Could not connect to the website.") from exc
         finally:

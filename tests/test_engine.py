@@ -23,8 +23,9 @@ def wait_for(test, seconds=10):
 def test_the_time_taken_is_measured(service):
     flow = make(service, [("w", "wait", {"amount": 0.3, "unit": "seconds"})])
     result = run(service, flow)
-    assert 300 <= result["duration_ms"] < 3000
-    assert result["steps"][0]["duration_ms"] >= 300
+    # The clock of Windows moves in steps of up to 16 ms.
+    assert 280 <= result["duration_ms"] < 3000
+    assert result["steps"][0]["duration_ms"] >= 280
 
 
 def test_a_failed_step_stops_the_rest(service, website):
