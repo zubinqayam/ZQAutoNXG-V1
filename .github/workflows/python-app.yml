@@ -15,55 +15,88 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: Tests (Python ${{ matrix.python }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.11" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: windows-latest, python: "3.12" }
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python }}
           cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            pyproject.toml
+          cache-dependency-path: requirements*.txt
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-          python -m pip install -e .
-          python -m pip install "pytest>=8.4,<10" flake8==7.1.1
+        run: python -m pip install -r requirements-dev.txt flake8==7.1.1
       - name: Validate Python sources
         run: |
-          python -m compileall -q zqautonxg tests
-          flake8 zqautonxg tests --count --select=E9,F63,F7,F82 --show-source --statistics
+          python -m compileall -q zqautonxg tests start.py
+          python -m flake8 zqautonxg tests start.py --count --select=E9,F63,F7,F82 --show-source --statistics
       - name: Run tests
         run: python -m pytest -q
 
+  package:
+    name: Installed package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install it the ordinary way and check that its pages came along
+        run: |
+          python -m pip install .
+          cd /tmp
+          python -c "import zqautonxg, pathlib; assert (pathlib.Path(zqautonxg.__file__).parent / 'web/app.js').exists()"
+          zqautonxg --help
+
+  windows-starter:
+    name: Double-click starter on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start the app with the file that people double-click
+        shell: pwsh
+        env:
+          ZQ_NO_BROWSER: "1"
+        run: |
+          $app = Start-Process -FilePath ".\Start ZQAutoNXG.bat" -PassThru -NoNewWindow -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $ready = $null
+          foreach ($try in 1..150) {
+            try { $ready = Invoke-RestMethod http://127.0.0.1:8000/readyz; break } catch { Start-Sleep 2 }
+          }
+          Get-Content out.txt, err.txt
+          if (-not $ready) { throw "The app did not start." }
+          $status = Invoke-RestMethod http://127.0.0.1:8000/status
+          $status | ConvertTo-Json -Depth 5
+          if ($status.status -ne "healthy") { throw "The app started but is not healthy." }
+          if (-not (Test-Path "$HOME\ZQAutoNXG\zqautonxg.db")) { throw "No data was saved." }
+          taskkill /T /F /PID $app.Id
+
   container-smoke:
+    name: Container
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Build production image
         run: docker build --tag zqautonxg:ci .
-      - name: Smoke-test production image
-        shell: bash
+      - name: It refuses to run open to everyone
         run: |
-          set -euo pipefail
-          docker run --detach --name zqautonxg-ci --publish 8000:8000 zqautonxg:ci
-          trap 'docker logs zqautonxg-ci || true; docker rm --force zqautonxg-ci >/dev/null 2>&1 || true' EXIT
-          for attempt in {1..30}; do
-            if curl --fail --silent --show-error http://127.0.0.1:8000/health >/dev/null; then
-              break
-            fi
-            if [ "$attempt" -eq 30 ]; then
-              echo "Application did not become healthy"
-              exit 1
-            fi
-            sleep 1
-          done
-          curl --fail --silent --show-error http://127.0.0.1:8000/ >/dev/null
-          curl --fail --silent --show-error http://127.0.0.1:8000/readyz >/dev/null
-          curl --fail --silent --show-error http://127.0.0.1:8000/api/v1/workflows >/dev/null
-          curl --fail --silent --show-error http://127.0.0.1:8000/ui >/dev/null
+          if docker run --rm zqautonxg:ci; then
+            echo "The container started without an access code"
+            exit 1
+          fi
+      - name: Smoke-test production image
+        run: bash .github/scripts/smoke_container.sh zqautonxg:ci

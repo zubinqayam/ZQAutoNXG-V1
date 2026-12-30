@@ -3,14 +3,12 @@
 
 apiVersion: v2
 name: zqautonxg
-description: Next-Generation eXtended Automation Platform - Powered by ZQ AI LOGIC™
+description: Everyday automations that anyone can set up - Powered by ZQ AI LOGIC™
 type: application
-version: 1.0.0
-appVersion: "6.0.0"
+version: 2.0.0
+appVersion: "7.0.0"
 keywords:
   - automation
-  - ai
-  - orchestration
   - zqautonxg
 maintainers:
   - name: Zubin Qayam

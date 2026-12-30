@@ -68,15 +68,8 @@ Create the name of the service account to use
 {{- end }}
 
 {{/*
-PostgreSQL host
+Name of the secret that holds the access code
 */}}
-{{- define "zqautonxg.postgresql.host" -}}
-{{- printf "%s-postgres" (include "zqautonxg.fullname" .) }}
-{{- end }}
-
-{{/*
-Redis host
-*/}}
-{{- define "zqautonxg.redis.host" -}}
-{{- printf "%s-redis" (include "zqautonxg.fullname" .) }}
+{{- define "zqautonxg.secretName" -}}
+{{- default (include "zqautonxg.fullname" .) .Values.existingSecret }}
 {{- end }}

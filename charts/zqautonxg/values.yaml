@@ -1,16 +1,24 @@
 # Copyright © 2025 Zubin Qayam — ZQAutoNXG Powered by ZQ AI LOGIC
 # Licensed under the Apache License, Version 2.0
 #
-# Default values for ZQAutoNXG.
-# Secrets are intentionally empty and must be supplied by deployment tooling
-# when the corresponding optional service is enabled.
+# One copy of the app with its own storage. The app keeps its data in one
+# database file and starts automations itself, so it must never run as several
+# copies on the same data. For a second team, install the chart a second time.
 
-replicaCount: 2
+# The code everyone has to enter. Set one of these two:
+#   --set accessCode=...          the chart makes the secret
+#   --set existingSecret=my-name  a secret of yours with the key "access-code"
+accessCode: ""
+existingSecret: ""
+
+# The time zone that set times are in, for example Asia/Muscat.
+timeZone: UTC
 
 image:
-  repository: zqautonxg
+  repository: ghcr.io/zubinqayam/zqautonxg-v1
   pullPolicy: IfNotPresent
-  tag: "latest"
+  # "latest" follows the main branch. Use a sha-... tag to stay on one build.
+  tag: latest
 
 imagePullSecrets: []
 nameOverride: ""
@@ -30,7 +38,7 @@ securityContext:
   runAsUser: 1001
   runAsGroup: 1001
   runAsNonRoot: true
-  readOnlyRootFilesystem: false
+  readOnlyRootFilesystem: true
   allowPrivilegeEscalation: false
   capabilities:
     drop:
@@ -39,14 +47,13 @@ securityContext:
 service:
   type: ClusterIP
   port: 8000
-  targetPort: 8000
 
 ingress:
   enabled: false
-  className: nginx
+  className: ""
   annotations: {}
   hosts:
-    - host: api.zqautonxg.local
+    - host: automations.example.com
       paths:
         - path: /
           pathType: Prefix
@@ -54,136 +61,24 @@ ingress:
 
 resources:
   limits:
-    cpu: 500m
     memory: 512Mi
   requests:
-    cpu: 250m
-    memory: 256Mi
-
-autoscaling:
-  enabled: false
-  minReplicas: 2
-  maxReplicas: 10
-  targetCPUUtilizationPercentage: 80
-  targetMemoryUtilizationPercentage: 80
+    cpu: 100m
+    memory: 128Mi
 
 persistence:
-  enabled: false
-  storageClass: "standard"
+  # When this is off, everything is lost each time the app restarts.
+  enabled: true
+  storageClass: ""
   accessModes:
     - ReadWriteOnce
   size: 1Gi
-  mountPath: /app/data
 
-postgres:
+# For clusters that run the Prometheus Operator.
+serviceMonitor:
   enabled: false
-  image: postgres:15-alpine
-  port: 5432
-  database: zqautonxg
-  username: zquser
-  password: ""
-  persistence:
-    enabled: false
-    size: 5Gi
-    storageClass: standard
-  resources:
-    limits:
-      cpu: 500m
-      memory: 1Gi
-    requests:
-      cpu: 250m
-      memory: 512Mi
-
-redis:
-  enabled: false
-  image: redis:7-alpine
-  port: 6379
-  password: ""
-  persistence:
-    enabled: false
-    size: 2Gi
-    storageClass: standard
-  resources:
-    limits:
-      cpu: 250m
-      memory: 512Mi
-    requests:
-      cpu: 100m
-      memory: 256Mi
-
-prometheus:
-  enabled: false
-  serviceMonitor:
-    enabled: false
-    interval: 30s
-    scrapeTimeout: 10s
-  image: prom/prometheus:v2.48.1
-  persistence:
-    enabled: false
-    size: 5Gi
-    storageClass: standard
-  retention: 15d
-  resources:
-    limits:
-      cpu: 1000m
-      memory: 2Gi
-    requests:
-      cpu: 500m
-      memory: 1Gi
-
-grafana:
-  enabled: false
-  adminPassword: ""
-  image:
-    repository: grafana/grafana
-    tag: "10.2.3"
-    pullPolicy: IfNotPresent
-  persistence:
-    enabled: false
-    storageClass: ""
-    accessModes:
-      - ReadWriteOnce
-    size: 1Gi
-  resources:
-    limits:
-      cpu: 500m
-      memory: 512Mi
-    requests:
-      cpu: 250m
-      memory: 256Mi
-
-otel:
-  enabled: false
-  endpoint: "http://otel-collector:4317"
-  serviceName: "zqautonxg"
-  collector:
-    enabled: false
-    image:
-      repository: otel/opentelemetry-collector-contrib
-      pullPolicy: IfNotPresent
-      tag: "0.91.0"
-    resources:
-      limits:
-        cpu: 200m
-        memory: 256Mi
-      requests:
-        cpu: 100m
-        memory: 128Mi
-
-multiTenant:
-  enabled: false
-  isolation: namespace
-  tenants: []
-
-env:
-  - name: ZQ_MODE
-    value: "production"
-  - name: ZQ_METRICS_ENABLED
-    value: "true"
-  - name: INNM_OPAQUE_CONTEXT
-    value: "true"
-  - name: ZQ_SAFE_EXECUTION
-    value: "true"
+  interval: 30s
+  scrapeTimeout: 10s
 
 nodeSelector: {}
 tolerations: []

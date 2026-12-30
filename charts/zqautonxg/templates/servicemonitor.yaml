@@ -2,7 +2,7 @@
 Copyright © 2025 Zubin Qayam — ZQAutoNXG Powered by ZQ AI LOGIC
 Licensed under the Apache License, Version 2.0
 */}}
-{{- if and .Values.prometheus.enabled .Values.prometheus.serviceMonitor.enabled }}
+{{- if .Values.serviceMonitor.enabled }}
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
@@ -16,6 +16,6 @@ spec:
   endpoints:
   - port: http
     path: /metrics
-    interval: {{ .Values.prometheus.serviceMonitor.interval }}
-    scrapeTimeout: {{ .Values.prometheus.serviceMonitor.scrapeTimeout }}
+    interval: {{ .Values.serviceMonitor.interval }}
+    scrapeTimeout: {{ .Values.serviceMonitor.scrapeTimeout }}
 {{- end }}

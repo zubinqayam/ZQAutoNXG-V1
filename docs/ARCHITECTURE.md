@@ -1,318 +1,59 @@
-# ZQAutoNXG Architecture
+# How it is built
 
-**Version:** 6.0.0  
-**Architecture:** G V2 NovaBase  
-**Powered by:** ZQ AI LOGIC™
-
-## Overview
-
-ZQAutoNXG implements a hexagonal architecture (ports and adapters) with clean separation between business logic, infrastructure, and external integrations.
-
-## System Architecture
+One Python program with a web page as its face. It has four dependencies: FastAPI,
+Uvicorn, Pydantic and the Prometheus client. The page is plain HTML, CSS and
+JavaScript, served as it is, so there is nothing to build.
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                    Frontend (Future)                         │
-│    React + TypeScript + React Flow + Tailwind CSS          │
-└──────────────────────┬──────────────────────────────────────┘
-                       │ HTTP/WebSocket
-┌──────────────────────┴──────────────────────────────────────┐
-│                   API Gateway Layer                          │
-│              FastAPI + CORS + GZip                          │
-└──────────────────────┬──────────────────────────────────────┘
-                       │
-        ┌──────────────┼──────────────┐
-        │              │              │
-┌───────▼───────┐ ┌───▼────────┐ ┌──▼──────────┐
-│  Workflows    │ │   Nodes    │ │    Logs     │
-│   Router      │ │   Router   │ │   Router    │
-└───────┬───────┘ └───┬────────┘ └──┬──────────┘
-        │             │              │
-┌───────▼─────────────▼──────────────▼──────────┐
-│           Core Business Logic                   │
-│  - Workflow Engine                             │
-│  - Node Management                             │
-│  - Execution Orchestration                     │
-└───────┬─────────────┬──────────────┬───────────┘
-        │             │              │
-┌───────▼───────┐ ┌──▼─────────┐ ┌──▼──────────┐
-│  PostgreSQL   │ │   Redis    │ │  WebSocket  │
-│   Database    │ │   Cache    │ │   Manager   │
-└───────────────┘ └────────────┘ └─────────────┘
-        │             │              │
-┌───────▼─────────────▼──────────────▼───────────┐
-│           Observability Layer                   │
-│  Prometheus + Grafana + Structured Logging     │
-└─────────────────────────────────────────────────┘
+ browser ──> app.py ──> api/v1 ──> service.py ──> engine.py ──> blocks.py
+              │                      │ clock          │            │
+           security.py               └─ schedule.py   │            ├─ net.py
+                                                      │            ├─ sheets.py
+                                                      │            └─ values.py
+                                              storage.py (SQLite)
 ```
 
-## Core Components
+| File | What it does |
+|---|---|
+| `__main__.py` | Starts the app on a free port and opens the browser |
+| `config.py` | Settings, read from the environment |
+| `app.py` | Puts the web app together, and answers `/health`, `/readyz`, `/status` and `/metrics` |
+| `security.py` | Decides who may come in, and adds protective headers |
+| `service.py` | The clock: starts automations on time, when a file arrives or when something is sent |
+| `schedule.py` | Works out the next time, in the computer's own time zone |
+| `engine.py` | Runs the steps one after the other, with retries, and writes down each result |
+| `blocks.py` | The steps and starters: their forms, checks and work |
+| `recipes.py` | The ready-made automations, and matching plain words to them |
+| `values.py` | Fills in results from earlier steps, reads numbers and dates, does sums |
+| `sheets.py` | Reads Excel and CSV files |
+| `net.py` | Opens web addresses safely |
+| `storage.py` | Everything that is saved |
+| `web/` | The page |
 
-### 1. API Layer (`zqautonxg/api/`)
+## Rules the code keeps
 
-Handles HTTP requests and WebSocket connections.
+- **Nothing is invented.** The page shows only what was saved or checked. `/status`
+  tests the database, the clock and the files folder each time it is asked.
+- **One process.** The clock and the database file belong to one running copy. Never
+  start two copies on the same data.
+- **A failed run changes no memory.** What a step remembers, such as the last version
+  of a page, is saved only when the run did not fail, so a change is never missed.
+- **A practice run has no effects.** Steps that send, save or make files only say what
+  they would do.
+- **Private addresses are blocked** unless the owner allows them. `net.py` checks the
+  address it really connects to, also after each redirect.
+- **Other websites can't press buttons.** Requests that change something need the
+  `X-ZQ-Request` header and the app's own origin.
+- **Sums are not code.** `values.py` reads them with its own small reader and never
+  uses `eval`.
 
-**Routers:**
-- `workflows.py` - Workflow CRUD and execution
-- `nodes.py` - Node configuration and management
-- `logs.py` - Log streaming and querying
-- `network.py` - Network topology management
+## Adding a kind of step
 
-**Responsibilities:**
-- Request validation
-- Response serialization
-- Error handling
-- Authentication (future)
+Write a function that takes the step's context and its settings and returns its
+results, then add a block with its fields and outputs in `blocks.py`. The page draws
+the form by itself. Give it an icon in `web/ui.js` and a test in `tests/test_steps.py`.
 
-### 2. Domain Models (`zqautonxg/models/`)
+## Vercel
 
-Pydantic models for data validation and serialization.
-
-**Models:**
-- `workflow.py` - Workflow, WorkflowNode, WorkflowEdge, WorkflowExecution
-- `node.py` - NodeConfig, SchedulerConfig, ConnectorConfig, RequestHistory
-
-**Responsibilities:**
-- Data validation
-- Type safety
-- Schema generation
-- JSON serialization
-
-### 3. Services Layer (Future: `zqautonxg/services/`)
-
-Business logic implementation.
-
-**Planned Services:**
-- `workflow_engine.py` - Workflow execution orchestration
-- `scheduler.py` - Job scheduling and management
-- `connector.py` - HTTP client and API integration
-- `monitoring.py` - Metrics collection and health checks
-
-### 4. Infrastructure Layer
-
-**Database:**
-- PostgreSQL for persistent storage
-- SQLAlchemy ORM (to be integrated)
-- Alembic for migrations (to be integrated)
-
-**Cache:**
-- Redis for session storage
-- Pub/sub for real-time updates
-
-**Monitoring:**
-- Prometheus for metrics collection
-- Grafana for visualization
-- Structured logging with JSON format
-
-## Data Flow
-
-### Workflow Execution Flow
-
-```
-1. Client → POST /api/v1/workflows/execute
-           ↓
-2. Workflows Router validates request
-           ↓
-3. Workflow Engine retrieves workflow definition
-           ↓
-4. Topological sort determines execution order
-           ↓
-5. Execute nodes in order with retry logic
-           ↓
-6. Store execution results in database
-           ↓
-7. Broadcast updates via WebSocket
-           ↓
-8. Return execution status to client
-```
-
-### Real-Time Log Streaming
-
-```
-1. Client establishes WebSocket connection
-           ↓
-2. WebSocket Manager registers connection
-           ↓
-3. Application emits log events
-           ↓
-4. Log Manager broadcasts to all connections
-           ↓
-5. Client receives real-time updates
-```
-
-## Design Patterns
-
-### Hexagonal Architecture (Ports and Adapters)
-
-**Ports:**
-- HTTP/REST API (FastAPI routers)
-- WebSocket connections
-- Database interfaces
-- Cache interfaces
-
-**Adapters:**
-- FastAPI application
-- PostgreSQL adapter
-- Redis adapter
-- Prometheus metrics
-
-### Repository Pattern (Future)
-
-```python
-class WorkflowRepository:
-    def create(workflow: Workflow) -> Workflow
-    def get(id: UUID) -> Workflow
-    def update(id: UUID, workflow: Workflow) -> Workflow
-    def delete(id: UUID) -> None
-    def list() -> List[Workflow]
-```
-
-### Observer Pattern
-
-Used for real-time updates via WebSocket connections.
-
-```python
-class WebSocketManager:
-    connections: List[WebSocket]
-    
-    async def broadcast(message: dict):
-        for connection in connections:
-            await connection.send_json(message)
-```
-
-## Security Architecture
-
-### Current Implementation
-
-- **CORS Protection** - Configurable allowed origins
-- **Request Validation** - Pydantic model validation
-- **Health Monitoring** - Built-in health checks
-- **Metrics Security** - Prometheus metrics endpoint
-
-### Future Enhancements
-
-- **JWT Authentication** - Token-based auth
-- **OAuth 2.0** - Third-party authentication
-- **Rate Limiting** - Request throttling
-- **API Keys** - Service-to-service auth
-- **Role-Based Access Control (RBAC)** - Permission management
-
-## Scalability
-
-### Horizontal Scaling
-
-- Stateless API design
-- Redis for session storage
-- Database connection pooling
-- Load balancer support
-
-### Vertical Scaling
-
-- Async/await for I/O operations
-- Connection pooling
-- Response caching
-- Efficient query optimization
-
-### Performance Optimization
-
-- GZip compression for responses
-- Pre-initialized metrics labels
-- Static response caching
-- Lazy loading of resources
-
-## Technology Stack
-
-### Backend
-
-| Component | Technology | Purpose |
-|-----------|-----------|---------|
-| Framework | FastAPI 0.115+ | Async web framework |
-| Language | Python 3.11+ | Core language |
-| Validation | Pydantic 2.7+ | Data validation |
-| Database | PostgreSQL 15 | Persistent storage |
-| Cache | Redis 7 | Session/caching |
-| Monitoring | Prometheus | Metrics collection |
-| Visualization | Grafana | Dashboard |
-
-### Infrastructure
-
-| Component | Technology | Purpose |
-|-----------|-----------|---------|
-| Container | Docker | Containerization |
-| Orchestration | Docker Compose | Local orchestration |
-| K8s Ready | Yes | Production deployment |
-| Reverse Proxy | Nginx (future) | Load balancing |
-
-## Module Dependencies
-
-```
-zqautonxg/
-├── app.py                 # Application entry point
-├── api/
-│   └── v1/
-│       ├── workflows.py   # → models.workflow
-│       ├── nodes.py       # → models.node
-│       ├── logs.py        # Independent
-│       └── network.py     # Independent
-├── models/
-│   ├── workflow.py        # Core domain models
-│   └── node.py            # Core domain models
-├── services/              # (Future)
-│   ├── workflow_engine.py # → models.workflow
-│   ├── scheduler.py       # → models.node
-│   └── connector.py       # → models.node
-└── utils/                 # (Future)
-    ├── logging.py
-    └── metrics.py
-```
-
-## API Versioning
-
-Current version: **v1**
-
-Versioning strategy:
-- URL-based versioning (`/api/v1/`, `/api/v2/`)
-- Backward compatibility within major versions
-- Deprecation notices before breaking changes
-- Migration guides for major version upgrades
-
-## Future Architecture Plans
-
-### Phase 1 (Current)
-- ✅ Core API implementation
-- ✅ WebSocket support
-- ✅ Docker Compose setup
-- ✅ Basic monitoring
-
-### Phase 2
-- Database integration (PostgreSQL + SQLAlchemy)
-- Authentication (JWT + OAuth 2.0)
-- Frontend application (React + TypeScript)
-- Enhanced security middleware
-
-### Phase 3
-- Kubernetes deployment
-- Microservices architecture
-- Service mesh (Istio)
-- Advanced observability (Jaeger, OpenTelemetry)
-
-### Phase 4
-- Multi-tenancy support
-- Advanced AI features (ZQ AI LOGIC™)
-- Extended Reality (XR) integration
-- Global-scale orchestration
-
-## Contributing to Architecture
-
-When proposing architectural changes:
-
-1. Document the problem
-2. Propose solution with diagrams
-3. Consider backward compatibility
-4. Discuss performance implications
-5. Update this document
-
----
-
-**Copyright © 2025 Zubin Qayam — ZQAutoNXG Powered by ZQ AI LOGIC™**  
-**Licensed under the Apache License 2.0**
+Vercel can't keep a program running or keep its files, so there the app is a locked
+page that explains how to get it. The `VERCEL` variable that Vercel sets turns this on.

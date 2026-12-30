@@ -1,101 +1,74 @@
 # Copyright © 2025 Zubin Qayam — ZQAutoNXG Powered by ZQ AI LOGIC
 # Licensed under the Apache License, Version 2.0
 
-"""
-Workflow data models for ZQAutoNXG platform.
-"""
+"""What the app accepts from the screen."""
 
-from datetime import datetime
-from typing import Any, Dict, List, Optional
-from uuid import UUID, uuid4
+from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
-class WorkflowNode(BaseModel):
-    """Individual node in a workflow."""
-    id: str
-    type: str  # scheduler, connector, search, etc.
-    position: Dict[str, float]
-    data: Dict[str, Any]
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
 
-class WorkflowEdge(BaseModel):
-    """Connection between workflow nodes."""
-    id: str
-    source: str
-    target: str
-    type: Optional[str] = "default"
+class Trigger(Strict):
+    type: str = Field(default="manual", max_length=40)
+    config: dict[str, Any] = Field(default_factory=dict)
 
 
-class WorkflowCreate(BaseModel):
-    """Model for creating a new workflow."""
-    name: str = Field(..., min_length=1, max_length=200)
-    description: Optional[str] = None
-    nodes: List[WorkflowNode] = Field(default_factory=list)
-    edges: List[WorkflowEdge] = Field(default_factory=list)
+class Step(Strict):
+    id: str = Field(min_length=1, max_length=31)
+    type: str = Field(max_length=40)
+    name: str = Field(default="", max_length=120)
+    config: dict[str, Any] = Field(default_factory=dict)
+    retries: int = Field(default=0, ge=0, le=5)
+    on_error: Literal["stop", "continue"] = "stop"
 
 
-class WorkflowUpdate(BaseModel):
-    """Model for updating an existing workflow."""
-    name: Optional[str] = Field(None, min_length=1, max_length=200)
-    description: Optional[str] = None
-    nodes: Optional[List[WorkflowNode]] = None
-    edges: Optional[List[WorkflowEdge]] = None
-    status: Optional[str] = None
+class WorkflowCreate(Strict):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=1000)
+    trigger: Trigger = Field(default_factory=Trigger)
+    steps: list[Step] = Field(default_factory=list, max_length=30)
 
 
-class Workflow(BaseModel):
-    """Complete workflow model."""
-    id: UUID = Field(default_factory=uuid4)
-    name: str
-    description: Optional[str] = None
-    status: str = "draft"  # draft, published, archived
-    nodes: List[WorkflowNode] = Field(default_factory=list)
-    edges: List[WorkflowEdge] = Field(default_factory=list)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
-    created_by: Optional[UUID] = None
-
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "id": "123e4567-e89b-12d3-a456-426614174000",
-                "name": "Data Processing Workflow",
-                "description": "Automated data processing pipeline",
-                "status": "published",
-                "nodes": [
-                    {
-                        "id": "node-1",
-                        "type": "scheduler",
-                        "position": {"x": 100, "y": 100},
-                        "data": {"label": "Schedule Job"}
-                    }
-                ],
-                "edges": []
-            }
-        }
-    }
+class WorkflowUpdate(Strict):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+    trigger: Trigger | None = None
+    steps: list[Step] | None = Field(default=None, max_length=30)
 
 
-class WorkflowExecution(BaseModel):
-    """Workflow execution record."""
-    id: UUID = Field(default_factory=uuid4)
-    workflow_id: UUID
-    status: str = "pending"  # pending, running, success, failed
-    started_at: datetime = Field(default_factory=datetime.utcnow)
-    completed_at: Optional[datetime] = None
-    duration_ms: Optional[int] = None
-    result: Optional[Dict[str, Any]] = None
-    error: Optional[str] = None
+class RunRequest(Strict):
+    practice: bool = False
 
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "id": "123e4567-e89b-12d3-a456-426614174001",
-                "workflow_id": "123e4567-e89b-12d3-a456-426614174000",
-                "status": "success",
-                "duration_ms": 1250
-            }
-        }
-    }
+
+class Words(Strict):
+    text: str = Field(min_length=1, max_length=500)
+
+
+class SignIn(Strict):
+    code: str = Field(max_length=200)
+
+
+class EmailAccount(Strict):
+    host: str = Field(default="", max_length=200)
+    port: int = Field(default=587, ge=1, le=65535)
+    security: Literal["starttls", "tls", "none"] = "starttls"
+    user: str = Field(default="", max_length=200)
+    # None keeps the password that is already saved.
+    password: str | None = Field(default=None, max_length=500)
+    name: str = Field(default="", max_length=120)
+    address: str = Field(default="", max_length=200)
+
+
+class SettingsUpdate(Strict):
+    email: EmailAccount | None = None
+    allow_private_network: bool | None = None
+
+
+class TestEmail(Strict):
+    to: str = Field(max_length=200)
