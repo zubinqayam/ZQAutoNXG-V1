@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import threading
@@ -14,7 +15,15 @@ from datetime import datetime
 from typing import Any
 
 from zqautonxg import schedule, values
-from zqautonxg.blocks import STEPS, TRIGGERS, Block, StepContext, StepError, StopHere
+from zqautonxg.blocks import (
+    STEPS,
+    TRIGGERS,
+    WATCHED,
+    Block,
+    StepContext,
+    StepError,
+    StopHere,
+)
 from zqautonxg.config import Settings
 from zqautonxg.storage import Storage
 
@@ -294,6 +303,9 @@ class Engine:
                 workflow_name=workflow["name"],
                 run_id=run_id,
                 step_id=step["id"],
+                about=json.dumps(
+                    [step["type"], *(step.get("config", {}).get(key) for key in WATCHED)]
+                ),
                 practice=practice,
                 cancelled=cancelled,
                 pending_memory=memory,
@@ -351,7 +363,9 @@ class Engine:
         config = step.get("config", {})
         try:
             filled = {
-                item.key: values.fill_value(config.get(item.key, item.default), context)
+                item.key: (values.fill_sum if item.kind == "sum" else values.fill_value)(
+                    config.get(item.key, item.default), context
+                )
                 for item in block.fields
                 if item.applies(config, block.fields)
             }

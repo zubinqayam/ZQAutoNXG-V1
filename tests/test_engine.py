@@ -23,8 +23,9 @@ def wait_for(test, seconds=10):
 def test_the_time_taken_is_measured(service):
     flow = make(service, [("w", "wait", {"amount": 0.3, "unit": "seconds"})])
     result = run(service, flow)
-    assert 300 <= result["duration_ms"] < 3000
-    assert result["steps"][0]["duration_ms"] >= 300
+    # The clock of Windows moves in steps of up to 16 ms.
+    assert 280 <= result["duration_ms"] < 3000
+    assert result["steps"][0]["duration_ms"] >= 280
 
 
 def test_a_failed_step_stops_the_rest(service, website):
@@ -227,3 +228,28 @@ def test_an_edit_that_breaks_it_turns_it_off(service):
     flow = make(service, [("n", "notify", {"title": "x"})], every_day())
     service.turn_on(flow["id"])
     assert service.save(flow["id"], {"steps": []})["status"] == "off"
+
+
+def test_a_replaced_step_does_not_use_what_the_old_one_remembered(service, website):
+    page = website.page("/a", "<p>One</p>")
+    flow = make(service, [("step1", "site_check", {"url": page})])
+    assert run(service, flow)["status"] == "success"
+    watch = {"id": "step1", "type": "page_watch", "name": "", "config": {"url": page}, "retries": 0, "on_error": "stop"}
+    service.save(flow["id"], {"steps": [watch]})
+    first = run(service, service.storage.get_workflow(flow["id"]))
+    assert first["status"] == "success" and "First look" in first["steps"][0]["output"]["summary"]
+    # Another page is a new start too, and not a change.
+    watch["config"] = {"url": website.page("/b", "<p>Two</p>")}
+    service.save(flow["id"], {"steps": [watch]})
+    other = run(service, service.storage.get_workflow(flow["id"]))
+    assert other["steps"][0]["output"]["changed"] is False
+
+
+@pytest.mark.parametrize("kind,old", [
+    ("page_watch", {"lines": ["One"]}), ("site_check", {"working": True}), ("news_feed", ["item-1"]),
+])  # fmt: skip
+def test_what_version_7_0_0_remembered_does_no_harm(service, website, kind, old):
+    page = website.page("/f", "<rss><channel><item><title>A</title><guid>item-1</guid></item></channel></rss>")
+    flow = make(service, [("s", kind, {"url": page})])
+    service.storage.remember(flow["id"], "s", old)
+    assert [run(service, flow)["status"] for _ in range(2)] == ["success", "success"]

@@ -496,10 +496,11 @@ class Storage:
         )
         return [dict(row) for row in rows]
 
-    def list_records(self, list_name: str, limit: int = 5000) -> list[dict[str, Any]]:
+    def list_records(self, list_name: str, limit: int | None = None) -> list[dict[str, Any]]:
+        """The rows of a list, newest first. All of them, unless there is a limit."""
         rows = self._all(
             "SELECT * FROM records WHERE list_name = ? ORDER BY id DESC LIMIT ?",
-            (list_name, limit),
+            (list_name, -1 if limit is None else limit),
         )
         return [
             {

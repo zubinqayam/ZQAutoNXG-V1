@@ -2,8 +2,10 @@
 
 import gzip
 import json
+import socket
 import socketserver
 import threading
+import time
 from datetime import date, timedelta
 
 import pytest
@@ -271,6 +273,81 @@ def test_compressed_and_oversized_answers(website):
     url = website.page("/big", b"x" * 5000, kind="text/plain")
     with pytest.raises(net.WebError, match="too large"):
         net.fetch(url, allow_private=True, max_bytes=1000)
+
+
+def test_a_small_answer_that_unpacks_too_large_is_refused(website):
+    url = website.page("/bomb", gzip.compress(b"x" * 5000), **{"Content-Encoding": "gzip"})
+    with pytest.raises(net.WebError, match="too large"):
+        net.fetch(url, allow_private=True, max_bytes=1000)
+
+
+@pytest.fixture
+def raw_site():
+    """A server that sends the pieces it is given, with a pause between them."""
+    listener = socket.create_server(("127.0.0.1", 0))
+
+    def serve(pieces, pause=0.0):
+        def work():
+            client, _ = listener.accept()
+            with client:
+                client.recv(65536)
+                for piece in pieces:
+                    try:
+                        client.sendall(piece)
+                    except OSError:
+                        return
+                    time.sleep(pause)
+
+        threading.Thread(target=work, daemon=True).start()
+        return f"http://127.0.0.1:{listener.getsockname()[1]}/"
+
+    yield serve
+    listener.close()
+
+
+@pytest.mark.parametrize("start", [
+    b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n",
+    b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n",
+    b"HTTP/1.1 200 OK\r\nX-Slow: ",
+])  # fmt: skip
+def test_a_very_slow_website_is_cut_off_in_time(raw_site, start):
+    url = raw_site([start, *[b"x"] * 200], pause=0.03)
+    began = time.monotonic()
+    with pytest.raises(net.WebError, match="within 0.4 seconds"):
+        net.fetch(url, allow_private=True, timeout=0.4)
+    assert time.monotonic() - began < 1.5
+
+
+def test_pieces_are_put_together_and_half_an_answer_is_refused(raw_site):
+    chunked = [b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", b"3\r\nabc\r\n", b"2\r\nde\r\n0\r\n\r\n"]
+    assert net.fetch(raw_site(chunked, 0.02), allow_private=True).body == b"abcde"
+    whole = [b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nab", b"cde"]
+    assert net.fetch(raw_site(whole, 0.02), allow_private=True).body == b"abcde"
+    half = [b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\nabc"]
+    with pytest.raises(net.WebError, match="broke off"):
+        net.fetch(raw_site(half), allow_private=True)
+
+
+def test_small_numbers_are_not_rounded_between_sums(service):
+    flow = make(service, [
+        ("a", "calculate", {"sum": "1 / 10000000", "decimals": 8}),
+        ("b", "calculate", {"sum": "{{a.result}} * 10000000", "decimals": 2}),
+    ])  # fmt: skip
+    assert run(service, flow)["steps"][1]["output"]["result"] == 1
+
+
+def test_a_sum_may_be_a_bare_number(service):
+    flow = make(service, [("a", "calculate", {"sum": 0})])
+    assert only_step(run(service, flow))["output"]["result"] == 0
+
+
+def test_a_long_list_is_read_whole(service):
+    service.storage.add_records("Long", [{"number": str(index)} for index in range(5001)], None)
+    assert len(service.storage.list_records("Long")) == 5001
+    flow = make(service, [("s", "save_to_list", {
+        "list": "Long", "what": "columns", "columns": [{"name": "number", "value": "0"}]})])  # fmt: skip
+    run(service, flow)
+    assert service.storage.count_records("Long") == 5001
 
 
 def test_csv_styles_and_damaged_excel(tmp_path):

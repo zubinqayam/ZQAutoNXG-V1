@@ -30,6 +30,10 @@ from zqautonxg.config import Settings
 from zqautonxg.storage import Storage
 
 
+# The settings that say what a step looks at.
+WATCHED = ("url", "start", "end", "only")
+
+
 class StepError(Exception):
     """A step that could not do its job. The text is shown to the user."""
 
@@ -52,6 +56,8 @@ class StepContext:
     workflow_name: str
     run_id: str
     step_id: str
+    # What the step looks at. What it remembers counts only while this is the same.
+    about: str
     practice: bool
     cancelled: threading.Event
     # Kept until the whole run is over, so that a later failure does not make the
@@ -63,11 +69,15 @@ class StepContext:
         return bool(self.storage.get_setting("allow_private_network", False))
 
     def recall(self) -> Any:
-        return self.storage.recall(self.workflow_id, self.step_id)
+        saved = self.storage.recall(self.workflow_id, self.step_id)
+        # Version 7.0.0 saved the bare value. That counts as nothing remembered yet.
+        if not isinstance(saved, dict) or saved.get("about") != self.about:
+            return None
+        return saved.get("value")
 
     def remember(self, value: Any) -> None:
         if not self.practice:
-            self.pending_memory[self.step_id] = value
+            self.pending_memory[self.step_id] = {"about": self.about, "value": value}
 
     def fetch(self, url: str, **options: Any) -> net.WebResponse:
         try:
@@ -928,7 +938,7 @@ STEPS: dict[str, Block] = {
             "calculate", "Do a sum", "sum", "Decide and work out",
             "Works out a sum, such as adding 5% VAT.",
             [
-                Field("sum", "The sum", required=True, placeholder="100 * 1.05"),
+                Field("sum", "The sum", "sum", True, placeholder="100 * 1.05"),
                 Field("decimals", "Decimal places", "number", default=3),
             ],
             [("result", "The result"), ("text", "The result, neatly written")],

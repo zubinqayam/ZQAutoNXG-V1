@@ -19,6 +19,7 @@ import json
 import re
 import socket
 import ssl
+import threading
 import time
 import zlib
 from dataclasses import dataclass, field
@@ -26,6 +27,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import getproxies, proxy_bypass
 
 MAX_BYTES = 3 * 1024 * 1024
+TOO_LARGE = "That page is too large to read (over 3 MB)."
 MAX_REDIRECTS = 5
 USER_AGENT = "ZQAutoNXG/7 (personal automation)"
 
@@ -206,12 +208,45 @@ def _unpack(body: bytes, encoding: str, limit: int) -> bytes:
     try:
         if encoding == "gzip":
             with gzip.GzipFile(fileobj=io.BytesIO(body)) as handle:
-                return handle.read(limit)
-        if encoding == "deflate":
-            return zlib.decompressobj().decompress(body, limit)
+                body = handle.read(limit + 1)
+        elif encoding == "deflate":
+            body = zlib.decompressobj().decompress(body, limit + 1)
     except (OSError, EOFError, zlib.error) as exc:
         raise WebError("The website sent an answer that could not be read.") from exc
+    if len(body) > limit:
+        raise WebError(TOO_LARGE)
     return body
+
+
+def _hang_up(sock: socket.socket, late: threading.Event) -> None:
+    late.set()
+    try:
+        # Straight to the connection itself, also under https.
+        socket.socket.shutdown(sock, socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
+def _read(
+    response: http.client.HTTPResponse, limit: int, late: threading.Event
+) -> bytes:
+    """Read the whole answer, as it comes in, until the time or the size runs out."""
+    expected = response.length
+    chunks, size = [], 0
+    while expected is None or size < expected:
+        wanted = 65536 if expected is None else min(65536, expected - size)
+        chunk = response.read1(wanted)
+        if late.is_set():
+            raise TimeoutError
+        if not chunk:
+            if expected is not None:
+                raise WebError("The website's answer broke off halfway.")
+            break
+        size += len(chunk)
+        if size > limit:
+            raise WebError(TOO_LARGE)
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def fetch(
@@ -235,8 +270,19 @@ def fetch(
         if remaining <= 0:
             raise WebError(f"No answer within {timeout:g} seconds.")
         connection: http.client.HTTPConnection | None = None
+        clock: threading.Timer | None = None
+        late = threading.Event()
         try:
             connection, target = _open(url, remaining, allow_private)
+            # The socket's own limit starts again with every byte, so a very slow
+            # website is cut off by this clock instead.
+            if connection.sock is None:
+                connection.connect()
+            clock = threading.Timer(
+                max(0, deadline - time.monotonic()), _hang_up, [connection.sock, late]
+            )
+            clock.daemon = True
+            clock.start()
             connection.request(method, target, body=body, headers=sent)
             response = connection.getresponse()
             received = {key.lower(): value for key, value in response.getheaders()}
@@ -258,16 +304,10 @@ def fetch(
                     }
                 url = following
                 continue
-            chunks, size = [], 0
-            while chunk := response.read(65536):
-                size += len(chunk)
-                if size > max_bytes:
-                    raise WebError("That page is too large to read (over 3 MB).")
-                if time.monotonic() > deadline:
-                    raise WebError(f"No complete answer within {timeout:g} seconds.")
-                chunks.append(chunk)
             content = _unpack(
-                b"".join(chunks), received.get("content-encoding", ""), max_bytes
+                _read(response, max_bytes, late),
+                received.get("content-encoding", ""),
+                max_bytes,
             )
             return WebResponse(
                 url=url,
@@ -285,8 +325,12 @@ def fetch(
         except ConnectionRefusedError as exc:
             raise WebError("The website refused the connection.") from exc
         except (OSError, http.client.HTTPException) as exc:
+            if late.is_set():
+                raise WebError(f"No answer within {timeout:g} seconds.") from exc
             raise WebError("Could not connect to the website.") from exc
         finally:
+            if clock is not None:
+                clock.cancel()
             if connection is not None:
                 connection.close()
     raise WebError("The website kept sending us to other addresses.")
