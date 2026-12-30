@@ -1,0 +1,63 @@
+name: Platform Validation
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+    branches: ["main", "master"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  helm:
+    name: Helm Chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.15.4
+      - name: Lint
+        run: helm lint ./charts/zqautonxg --set accessCode=ci-placeholder
+      - name: Render
+        run: |
+          helm template zqautonxg ./charts/zqautonxg --set accessCode=ci-placeholder | tee /tmp/default.yaml
+          grep -q 'replicas: 1' /tmp/default.yaml
+          grep -q 'kind: PersistentVolumeClaim' /tmp/default.yaml
+          helm template zqautonxg ./charts/zqautonxg --set existingSecret=mine \
+            --set ingress.enabled=true --set serviceMonitor.enabled=true > /tmp/full.yaml
+          grep -q 'kind: Ingress' /tmp/full.yaml
+          grep -q 'kind: ServiceMonitor' /tmp/full.yaml
+          if grep -q 'kind: Secret' /tmp/full.yaml; then echo "It made a secret that was not wanted"; exit 1; fi
+      - name: Reject an installation without an access code
+        run: |
+          if helm template zqautonxg ./charts/zqautonxg >/dev/null 2>/tmp/refused; then
+            echo "The chart rendered without an access code"
+            exit 1
+          fi
+          grep -q 'Set accessCode' /tmp/refused
+
+  compose:
+    name: Docker Compose Contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose model
+        env:
+          ZQ_ACCESS_CODE: ci-placeholder
+        run: |
+          docker compose config --quiet
+          docker compose --profile monitoring config --quiet
+      - name: Reject a start without an access code
+        run: |
+          if docker compose config --quiet; then
+            echo "Compose accepted a missing access code"
+            exit 1
+          fi

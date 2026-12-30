@@ -1,0 +1,17 @@
+# Copyright © 2025 Zubin Qayam — ZQAutoNXG Powered by ZQ AI LOGIC
+# Licensed under the Apache License, Version 2.0
+
+apiVersion: v2
+name: zqautonxg
+description: Everyday automations that anyone can set up - Powered by ZQ AI LOGIC™
+type: application
+version: 2.0.0
+appVersion: "7.0.0"
+keywords:
+  - automation
+  - zqautonxg
+maintainers:
+  - name: Zubin Qayam
+    email: zubin.qayam@outlook.com
+sources:
+  - https://github.com/zubinqayam/ZQAutoNXG-V1

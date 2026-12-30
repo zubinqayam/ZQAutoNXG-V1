@@ -8,39 +8,29 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zqautonxg"
-version = "6.0.0"
-description = "ZQAutoNXG - Next-Generation eXtended Automation Platform (Powered by ZQ AI LOGIC™)"
+version = "7.0.0"
+description = "Everyday automations that anyone can set up, on your own computer (Powered by ZQ AI LOGIC™)"
 readme = "README.md"
 authors = [{name = "Zubin Qayam", email = "zubin.qayam@outlook.com"}]
 license = {text = "Apache-2.0"}
 requires-python = ">=3.11"
 keywords = [
-    "zqautonxg", 
-    "automation", 
-    "ai", 
-    "next-generation", 
-    "xr", 
-    "extended-reality",
-    "zq-ai-logic",
-    "enterprise",
-    "platform",
-    "hexagonal-architecture"
+    "automation",
+    "workflow",
+    "spreadsheet",
+    "reminders",
+    "website-monitoring",
 ]
 classifiers = [
-    "Development Status :: 5 - Production/Stable",
-    "Intended Audience :: Developers",
-    "Intended Audience :: System Administrators",
+    "Intended Audience :: End Users/Desktop",
     "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Framework :: FastAPI",
-    "Topic :: Software Development :: Libraries :: Application Frameworks",
-    "Topic :: System :: Distributed Computing",
-    "Topic :: Scientific/Engineering :: Artificial Intelligence",
-    "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
+    "Topic :: Office/Business",
     "Operating System :: OS Independent",
     "Environment :: Web Environment",
-    "Typing :: Typed"
 ]
 dynamic = ["dependencies"]
 
@@ -52,10 +42,13 @@ Documentation = "https://github.com/zubinqayam/ZQAutoNXG-V1/blob/main/README.md"
 Changelog = "https://github.com/zubinqayam/ZQAutoNXG-V1/releases"
 
 [project.scripts]
-zqautonxg = "zqautonxg.app:main"
+zqautonxg = "zqautonxg.__main__:main"
 
 [tool.setuptools]
-packages = {find = {where = ["."], exclude = ["tests*"]}}  # Dynamic package discovery
+packages = {find = {where = ["."], include = ["zqautonxg*"]}}
+
+[tool.setuptools.package-data]
+zqautonxg = ["web/*"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}

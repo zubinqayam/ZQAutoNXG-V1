@@ -1,0 +1,4 @@
+# What the tests need as well.
+-r requirements.txt
+pytest>=8.4,<10
+httpx>=0.27,<1

@@ -1,0 +1,85 @@
+# Copyright © 2025 Zubin Qayam — ZQAutoNXG Powered by ZQ AI LOGIC
+# Licensed under the Apache License, Version 2.0
+#
+# One copy of the app with its own storage. The app keeps its data in one
+# database file and starts automations itself, so it must never run as several
+# copies on the same data. For a second team, install the chart a second time.
+
+# The code everyone has to enter. Set one of these two:
+#   --set accessCode=...          the chart makes the secret
+#   --set existingSecret=my-name  a secret of yours with the key "access-code"
+accessCode: ""
+existingSecret: ""
+
+# The time zone that set times are in, for example Asia/Muscat.
+timeZone: UTC
+
+image:
+  repository: ghcr.io/zubinqayam/zqautonxg-v1
+  pullPolicy: IfNotPresent
+  # "latest" follows the main branch. Use a sha-... tag to stay on one build.
+  tag: latest
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+
+podSecurityContext:
+  fsGroup: 1001
+
+securityContext:
+  runAsUser: 1001
+  runAsGroup: 1001
+  runAsNonRoot: true
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  type: ClusterIP
+  port: 8000
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: automations.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  limits:
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+persistence:
+  # When this is off, everything is lost each time the app restarts.
+  enabled: true
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 1Gi
+
+# For clusters that run the Prometheus Operator.
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  scrapeTimeout: 10s
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
